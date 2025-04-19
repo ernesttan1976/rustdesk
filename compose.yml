@@ -1,21 +1,74 @@
+# RustDesk self-hosted server (OSS) Docker-Compose for Windows
+# Following official RustDesk Docker guide recommendations&#8203;:contentReference[oaicite:0]{index=0}&#8203;:contentReference[oaicite:1]{index=1}.
+# This configuration runs both the rendezvous "hbbs" (signal server) and "hbbr" (relay server) 
+# in separate containers, with all necessary settings for Docker on Windows.
+
+version: '3.8'
 services:
+  # hbbs: RustDesk "Headless Backend Server" (Signal Server for rendezvous/NAT traversal)
   hbbs:
     container_name: hbbs
     image: rustdesk/rustdesk-server:latest
-    command: hbbs
+    # Use the "hbbs" command to start the rendezvous server
+    command: hbbs -r kwarrior.servebeer.com:21117 
+    # ^ Replace "your-domain.example.com" with your server's public hostname or IP.
+    # The -r flag points hbbs to the relay server's address (host:port).
+    ports:
+      # Map all required ports for hbbs (signal server) on host to container&#8203;:contentReference[oaicite:2]{index=2}&#8203;:contentReference[oaicite:3]{index=3}:
+      - "21114:21114"   # (TCP) *Pro version only*: Web console port (optional, RustDesk Pro feature)&#8203;:contentReference[oaicite:4]{index=4}
+      - "21115:21115"   # (TCP) NAT traversal test port&#8203;:contentReference[oaicite:5]{index=5}
+      - "21116:21116"   # (TCP) Main signal server port (for TCP hole punching & connection service)&#8203;:contentReference[oaicite:6]{index=6}
+      - "21116:21116/udp"  # (UDP) Signal server UDP port (for ID registration & heartbeat)&#8203;:contentReference[oaicite:7]{index=7}
+      - "21118:21118"   # (TCP) Support for RustDesk web clients (if using web-based client)&#8203;:contentReference[oaicite:8]{index=8}
     volumes:
-      - ./data:/root
-    network_mode: "host"
-
+      - .\rustdesk_data:/root   # Persistent data storage (keys, config, logs) -> use a path accessible to Docker on Windows
     depends_on:
-      - hbbr
+      - hbbr   # Ensure relay (hbbr) starts before hbbs (so hbbs can connect to it if needed)
     restart: unless-stopped
 
+  # hbbr: RustDesk "Headless Backend Relay" (Relay Server for proxying traffic)
   hbbr:
     container_name: hbbr
     image: rustdesk/rustdesk-server:latest
-    command: hbbr
+    command: hbbr        # Start the relay server process
+    ports:
+      # Map required ports for hbbr (relay server):
+      - "21117:21117"   # (TCP) Relay service port (for relaying RustDesk sessions)&#8203;:contentReference[oaicite:9]{index=9}
+      - "21119:21119"   # (TCP) Web client relay port (needed if using web clients)&#8203;:contentReference[oaicite:10]{index=10}
     volumes:
-      - ./data:/root
-    network_mode: "host"
+      - .\rustdesk_data:/root   # Use the same data volume so hbbr shares keys with hbbs&#8203;:contentReference[oaicite:11]{index=11}
     restart: unless-stopped
+
+# **Volume Paths:** 
+# The volume paths above use a relative directory "rustdesk_data" in the same location as this YAML.
+# On Windows, you can also specify an absolute path (e.g., "C:/rustdesk/data:/root") if preferred. 
+# Ensure the path exists or Docker will create it, and that it's in a shared drive accessible by Docker Desktop.
+
+# **Networking:**
+# We do not use network_mode: "host" because it is not supported on Docker for Windows&#8203;:contentReference[oaicite:12]{index=12}.
+# Instead, we explicitly publish the necessary ports to the host. Docker Compose will create a bridge network 
+# for these services, allowing hbbs and hbbr to communicate internally if needed.
+# The hbbs service is configured with "-r your-domain:21117" so that it knows how to reach hbbr (relay) 
+# by the public address. Replace this with your actual domain or IP. 
+
+# **Encryption (TLS) / Public Key Configuration:**
+# RustDesk generates an Ed25519 key pair on first run for encryption (files `id_ed25519` and `id_ed25519.pub` in /root)&#8203;:contentReference[oaicite:13]{index=13}.
+# The public key (found in `id_ed25519.pub`) should be configured on RustDesk clients to enable end-to-end encryption&#8203;:contentReference[oaicite:14]{index=14}.
+# By default, if clients do not supply the server's public key, connections will still work but **will not be encrypted**&#8203;:contentReference[oaicite:15]{index=15}.
+# Using a single shared volume for both hbbs and hbbr (as above) ensures they use the same key pair, so encrypted sessions work properly across both servers&#8203;:contentReference[oaicite:16]{index=16}.
+# 
+# **Enforcing Encryption (Optional):**
+# If you want to **require** that only clients with the correct key can connect (forcing encryption), you can start the servers with the key enforced:
+# - First, find or generate your key pair. On first run, the `rustdesk_data` folder will contain `id_ed25519` (private key) and `id_ed25519.pub` (public key).
+# - You can then provide the private key to both containers via command-line or environment. For example:
+#       hbbs: 
+#         command: hbbs -r your-domain.example.com:21117 --key <YOUR_PRIVATE_KEY_BASE64>
+#       hbbr:
+#         command: hbbr --key <YOUR_PRIVATE_KEY_BASE64>
+#   (Replace `<YOUR_PRIVATE_KEY_BASE64>` with the actual content of your private key file. This corresponds to the `-k` option usage&#8203;:contentReference[oaicite:17]{index=17}&#8203;:contentReference[oaicite:18]{index=18}.)
+#   **Warning:** Make sure to keep the private key secret. Alternatively, consider using Docker secrets or environment variables to pass the key securely.
+# - After enforcing the key on the server side, you **must** enter the matching public key on each RustDesk client (in the "Key" field of the client network settings) to connect&#8203;:contentReference[oaicite:19]{index=19}.
+#
+# **Additional Configuration:**
+# - To force all clients to use the relay (even if direct peer-to-peer is possible), set environment variable `ALWAYS_USE_RELAY=Y` under the hbbs service&#8203;:contentReference[oaicite:20]{index=20}.
+# - Ensure any firewall on the host or network allows the above ports. You can disable 21118/21119 if you do not plan to use web clients&#8203;:contentReference[oaicite:21]{index=21}.
