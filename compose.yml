@@ -10,9 +10,11 @@ services:
     container_name: hbbs
     image: rustdesk/rustdesk-server:latest
     # Use the "hbbs" command to start the rendezvous server
-    command: hbbs -r kwarrior.servebeer.com:21117 
+    command: hbbs -r 101.100.162.119:21117 
     # ^ Replace "your-domain.example.com" with your server's public hostname or IP.
     # The -r flag points hbbs to the relay server's address (host:port).
+    environment:
+      - ALWAYS_USE_RELAY=Y
     ports:
       # Map all required ports for hbbs (signal server) on host to container&#8203;:contentReference[oaicite:2]{index=2}&#8203;:contentReference[oaicite:3]{index=3}:
       - "21114:21114"   # (TCP) *Pro version only*: Web console port (optional, RustDesk Pro feature)&#8203;:contentReference[oaicite:4]{index=4}
