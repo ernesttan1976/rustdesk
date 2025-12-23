@@ -1,1 +1,8 @@
-rustdesk_data
+# RustDesk data directory (contains private keys and database)
+rustdesk_data/
+
+# Explicitly ignore private keys
+*.pem
+*.key
+id_ed25519
+id_ed25519.pub
